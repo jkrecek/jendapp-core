@@ -3,6 +3,7 @@ package module
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -97,5 +98,25 @@ input = "date"
 `)
 	if _, err := Load(bad); err == nil {
 		t.Fatal("unknown input accepted")
+	}
+}
+
+func TestLoadAllReportsEveryBrokenModule(t *testing.T) {
+	ok := writeManifest(t, `id = "x"`)
+	dup := writeManifest(t, `id = "x"`)
+	gone := filepath.Join(t.TempDir(), "gone")
+	invalid := writeManifest(t, `name = "no id"`)
+
+	if _, err := LoadAll([]string{ok}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadAll([]string{ok, gone, invalid, dup})
+	if err == nil {
+		t.Fatal("broken modules accepted")
+	}
+	for _, want := range []string{gone, invalid, dup, "3 of 4"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %q: %v", want, err)
+		}
 	}
 }

@@ -2,7 +2,9 @@
 package module
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -154,19 +156,30 @@ type Registry struct {
 	routing []*Module // config order, for import routing
 }
 
+// LoadAll loads every module dir. Any module that is missing or invalid fails the whole load,
+// after all of them have been checked and reported.
 func LoadAll(dirs []string) (*Registry, error) {
 	r := &Registry{byID: map[string]*Module{}}
+	var errs []error
 	for _, d := range dirs {
 		m, err := Load(d)
 		if err != nil {
-			return nil, err
+			slog.Error("module failed to load; restore it or remove it from modules in config.toml", "dir", d, "err", err)
+			errs = append(errs, err)
+			continue
 		}
 		if _, dup := r.byID[m.ID]; dup {
-			return nil, fmt.Errorf("duplicate module id %q", m.ID)
+			err := fmt.Errorf("module %s: duplicate module id %q", d, m.ID)
+			slog.Error("module failed to load; fix its id or remove it from modules in config.toml", "dir", d, "err", err)
+			errs = append(errs, err)
+			continue
 		}
 		r.byID[m.ID] = m
 		r.order = append(r.order, m)
 		r.routing = append(r.routing, m)
+	}
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("refusing to start, %d of %d modules failed to load:\n%w", len(errs), len(dirs), errors.Join(errs...))
 	}
 	sort.SliceStable(r.order, func(i, j int) bool {
 		return strings.ToLower(r.order[i].Name) < strings.ToLower(r.order[j].Name)
